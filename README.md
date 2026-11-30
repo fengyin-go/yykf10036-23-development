@@ -11,12 +11,15 @@
 .
 ├── frontend/                 Vue 3 + Vite + TypeScript 前端
 │   ├── src/views/WorkbenchView.vue|tsx  全部模块共享工作台
+│   ├── src/views/ProcessReuseView.vue   工艺复用专用工作台（先例检索/确认书/发料）
 │   ├── src/data/modules.ts              18个业务模块配置
 │   ├── src/api/              统一请求封装
 │   └── vite.config.ts        dev server 配置（open: false）
 ├── backend/                  FastAPI（Python） 后端
 │   ├── app/routers/resource.py  通用查询/导出/登记/动作接口
+│   ├── app/routers/process_reuse.py  工艺复用确认书与发料路由
 │   ├── app/services/<key>.py    每个模块独立领域逻辑
+│   ├── app/services/process_reuse.py  工艺复用领域规则
 │   ├── app/services/base.py     共享服务骨架
 │   └── app/store.py          内存数据仓库与示例数据
 ├── .gitignore
@@ -77,3 +80,22 @@ npm run dev
 - 后端各业务模块位于 `backend/app/services/`，业务字段及动作由各服务声明。
 - 列表接口统一返回 `{ items, total, page, size }`，动作接口统一返回 `{ ok, message }`。
 - 状态流转只允许在 `app/services` 里改，路由层不做业务判断。
+
+## 工艺复用（修复实施 → 材料管理）
+
+修复实施工作台缺少从工艺记录检索可复用先例的入口，工艺复用工作台（导航「工艺复用」，
+路由 `/process_reuse`）补齐这条链路：
+
+- **先例检索** `GET /api/process-reuse/precedents`：按修复部位、处理工艺、验收结果筛选
+  修复实施记录。只有「已验收」记录带 `reusable=true` 可作正式领用依据；待验试片等记录
+  标记 `reference_only=true`，仅交选择人参考，不生成领用依据。
+- **工艺复用确认书** `POST /api/process-reuse/confirmations`：一份确认书只覆盖本次修复
+  部位及与先例相符的材料规格；待验试片、越权部位、材料不相符均拒绝且不落单。
+- **规格更正** `POST /api/process-reuse/materials/{id}/correct-spec`：供货人更正规格后，
+  引用该批次且未发料的在途确认书转为「规格冲突」；已发料历史申领保留开具当时的工艺与
+  规格快照，翻页返回仍能查到引用编号。
+- **发料回写** `POST /api/process-reuse/confirmations/{id}/issue`：材料管理按确认书校验
+  批次（同名称、同当前规格、已入库、库存充足）才发料，结果回写修复待办；规格更正后未
+  能领出的，可返回先例检索重新定位同条件用料。
+- **领用查询** `GET /api/process-reuse/usage/{部位}`：查询该部位已使用的工艺（已发料
+  确认书引用的先例编号）与当前可领批次。
